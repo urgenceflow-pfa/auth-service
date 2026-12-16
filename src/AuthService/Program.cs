@@ -97,7 +97,9 @@ builder.Services.AddControllers()
         {
             var details = context.ModelState
                 .Where(e => e.Value!.Errors.Count > 0)
-                .Select(e => new DetailErreur(e.Key, e.Value!.Errors[0].ErrorMessage))
+                                .Select(e => new DetailErreur(
+                    System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(e.Key),
+                    e.Value!.Errors[0].ErrorMessage))
                 .ToList();
             return new BadRequestObjectResult(ErreurApi.Creer(
                 "VALIDATION_ECHOUEE", "Les données envoyées sont invalides.",
