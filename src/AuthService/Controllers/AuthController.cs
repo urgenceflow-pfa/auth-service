@@ -1,10 +1,10 @@
+using System.Security.Claims;
 using AuthService.Data;
 using AuthService.Models;
 using AuthService.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using System.Security.Claims;
-using Microsoft.AspNetCore.Authorization;
 
 namespace AuthService.Controllers;
 
@@ -22,7 +22,7 @@ public class AuthController : ControllerBase
         _jwt = jwt;
     }
 
-        /// <summary>Connexion : vérifie l'identifiant et le mot de passe, renvoie un jeton JWT.</summary>
+    /// <summary>Connexion : vérifie l'identifiant et le mot de passe, renvoie un jeton JWT.</summary>
     [HttpPost("login")]
     [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErreurApi), StatusCodes.Status400BadRequest)]
@@ -71,14 +71,8 @@ public class AuthController : ControllerBase
             expirationUtc.ToLocalTime().ToString("yyyy-MM-ddTHH:mm:ss"),
             new UtilisateurDto(user.Id, user.UserName!, user.NomComplet, roles)));
     }
-
-    // Réponse 423 commune (compte bloqué)
-    private IActionResult CompteBloque() =>
-        StatusCode(StatusCodes.Status423Locked, ErreurApi.Creer(
-            "COMPTE_BLOQUE",
-            "Compte bloqué après plusieurs échecs. Réessayez dans 15 minutes ou contactez l'administrateur.",
-            Request.Path));
-                /// <summary>Qui suis-je ? Renvoie le compte connecté et ses rôles (lus en base, donc à jour).</summary>
+    
+    /// <summary>Qui suis-je ? Renvoie le compte connecté et ses rôles (lus en base, donc à jour).</summary>
     [Authorize]
     [HttpGet("me")]
     [ProducesResponseType(typeof(UtilisateurDto), StatusCodes.Status200OK)]
@@ -87,7 +81,6 @@ public class AuthController : ControllerBase
     {
         var user = await UtilisateurConnecte();
 
-        // Le jeton est valide, mais le compte n'existe plus ou a été désactivé
         if (user is null || !user.EstActif)
             return Unauthorized(ErreurApi.Creer(
                 "NON_AUTHENTIFIE", "Ce compte n'est plus actif. Connectez-vous à nouveau.", Request.Path));
@@ -95,6 +88,29 @@ public class AuthController : ControllerBase
         var roles = await _userManager.GetRolesAsync(user);
         return Ok(new UtilisateurDto(user.Id, user.UserName!, user.NomComplet, roles));
     }
+
+    /// <summary>Déconnexion : invalide tous les jetons de ce compte (cas 1.4).</summary>
+    [Authorize]
+    [HttpPost("logout")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErreurApi), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> Logout()
+    {
+        var user = await UtilisateurConnecte();
+        if (user is null)
+            return Unauthorized(ErreurApi.Creer(
+                "NON_AUTHENTIFIE", "Jeton absent, invalide ou expiré. Connectez-vous.", Request.Path));
+
+        await _userManager.UpdateSecurityStampAsync(user);
+        return NoContent();
+    }
+
+    // Réponse 423 commune (compte bloqué)
+    private IActionResult CompteBloque() =>
+        StatusCode(StatusCodes.Status423Locked, ErreurApi.Creer(
+            "COMPTE_BLOQUE",
+            "Compte bloqué après plusieurs échecs. Réessayez dans 15 minutes ou contactez l'administrateur.",
+            Request.Path));
 
     // Retrouve le compte à partir de l'identifiant (sub) contenu dans le jeton
     private async Task<ApplicationUser?> UtilisateurConnecte()

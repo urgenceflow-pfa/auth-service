@@ -3,7 +3,6 @@ using System.Security.Claims;
 using System.Text;
 using AuthService.Data;
 using Microsoft.IdentityModel.Tokens;
-
 namespace AuthService.Services;
 
 // Fabrique le jeton JWT (le « badge » signé)
@@ -23,7 +22,8 @@ public class JwtTokenService
         {
             new(JwtRegisteredClaimNames.Sub, user.Id),
             new(JwtRegisteredClaimNames.UniqueName, user.UserName!),
-            new("nom", user.NomComplet),
+                        new("nom", user.NomComplet),
+            new("stamp", user.SecurityStamp ?? string.Empty),   // pour la déconnexion (cas 1.4)
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));

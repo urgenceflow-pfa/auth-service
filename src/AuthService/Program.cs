@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text;
 using AuthService.Data;
 using AuthService.Models;
@@ -25,7 +26,7 @@ builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlServer(conn
 
 // 3. Identity : utilisateurs + rôles
 builder.Services
-        .AddIdentityCore<ApplicationUser>(options =>
+    .AddIdentityCore<ApplicationUser>(options =>
     {
         options.Password.RequiredLength = 8;
         options.User.RequireUniqueEmail = true;
@@ -44,9 +45,25 @@ builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
-                // 401 au format unique des Conventions d'API (au lieu d'une réponse vide)
         options.Events = new JwtBearerEvents
         {
+            // Déconnexion (cas 1.4) : un jeton dont le "stamp" ne correspond plus à la base est refusé
+            OnTokenValidated = async context =>
+            {
+                var userManager = context.HttpContext.RequestServices
+                    .GetRequiredService<UserManager<ApplicationUser>>();
+
+                var id = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier)
+                         ?? context.Principal?.FindFirstValue("sub");
+                var stamp = context.Principal?.FindFirstValue("stamp");
+
+                var user = id is null ? null : await userManager.FindByIdAsync(id);
+
+                if (user is null || !user.EstActif || stamp != user.SecurityStamp)
+                    context.Fail("Jeton révoqué ou compte inactif.");
+            },
+
+            // 401 au format unique des Conventions d'API
             OnChallenge = async context =>
             {
                 context.HandleResponse();
@@ -57,6 +74,7 @@ builder.Services
                     context.Request.Path));
             }
         };
+
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer = true,
