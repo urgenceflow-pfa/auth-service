@@ -44,6 +44,19 @@ builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
+                // 401 au format unique des Conventions d'API (au lieu d'une réponse vide)
+        options.Events = new JwtBearerEvents
+        {
+            OnChallenge = async context =>
+            {
+                context.HandleResponse();
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                await context.Response.WriteAsJsonAsync(ErreurApi.Creer(
+                    "NON_AUTHENTIFIE",
+                    "Jeton absent, invalide ou expiré. Connectez-vous.",
+                    context.Request.Path));
+            }
+        };
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer = true,

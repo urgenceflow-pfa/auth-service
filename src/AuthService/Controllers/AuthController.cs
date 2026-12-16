@@ -3,6 +3,8 @@ using AuthService.Models;
 using AuthService.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 
 namespace AuthService.Controllers;
 
@@ -76,4 +78,28 @@ public class AuthController : ControllerBase
             "COMPTE_BLOQUE",
             "Compte bloqué après plusieurs échecs. Réessayez dans 15 minutes ou contactez l'administrateur.",
             Request.Path));
+                /// <summary>Qui suis-je ? Renvoie le compte connecté et ses rôles (lus en base, donc à jour).</summary>
+    [Authorize]
+    [HttpGet("me")]
+    [ProducesResponseType(typeof(UtilisateurDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErreurApi), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> Me()
+    {
+        var user = await UtilisateurConnecte();
+
+        // Le jeton est valide, mais le compte n'existe plus ou a été désactivé
+        if (user is null || !user.EstActif)
+            return Unauthorized(ErreurApi.Creer(
+                "NON_AUTHENTIFIE", "Ce compte n'est plus actif. Connectez-vous à nouveau.", Request.Path));
+
+        var roles = await _userManager.GetRolesAsync(user);
+        return Ok(new UtilisateurDto(user.Id, user.UserName!, user.NomComplet, roles));
+    }
+
+    // Retrouve le compte à partir de l'identifiant (sub) contenu dans le jeton
+    private async Task<ApplicationUser?> UtilisateurConnecte()
+    {
+        var id = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        return id is null ? null : await _userManager.FindByIdAsync(id);
+    }
 }
