@@ -12,7 +12,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 
 // 1. Charger le fichier .env (secrets locaux, jamais envoyés sur GitHub)
-Env.TraversePath().Load();
+Env.NoClobber().TraversePath().Load();
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -148,3 +148,6 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+// Permet aux tests (WebApplicationFactory) de démarrer l'API
+public partial class Program { }
