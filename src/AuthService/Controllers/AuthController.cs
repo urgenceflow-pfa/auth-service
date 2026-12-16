@@ -20,25 +20,45 @@ public class AuthController : ControllerBase
         _jwt = jwt;
     }
 
-    /// <summary>Connexion : vérifie l'identifiant et le mot de passe, renvoie un jeton JWT.</summary>
+        /// <summary>Connexion : vérifie l'identifiant et le mot de passe, renvoie un jeton JWT.</summary>
     [HttpPost("login")]
     [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErreurApi), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ErreurApi), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ErreurApi), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ErreurApi), StatusCodes.Status423Locked)]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {
         var user = await _userManager.FindByNameAsync(request.Identifiant);
 
-        // Même message si l'identifiant OU le mot de passe est faux (on ne dit pas lequel)
-        if (user is null || !await _userManager.CheckPasswordAsync(user, request.MotDePasse))
+        // Identifiant inconnu : même message que pour un mauvais mot de passe
+        if (user is null)
             return Unauthorized(ErreurApi.Creer(
                 "IDENTIFIANTS_INVALIDES", "Identifiant ou mot de passe incorrect.", Request.Path));
+
+        // US22 : compte déjà bloqué → on refuse sans même vérifier le mot de passe
+        if (await _userManager.IsLockedOutAsync(user))
+            return CompteBloque();
+
+        // Mauvais mot de passe : compteur d'échecs + 1 (au 3e, Identity bloque le compte)
+        if (!await _userManager.CheckPasswordAsync(user, request.MotDePasse))
+        {
+            await _userManager.AccessFailedAsync(user);
+
+            if (await _userManager.IsLockedOutAsync(user))
+                return CompteBloque();
+
+            return Unauthorized(ErreurApi.Creer(
+                "IDENTIFIANTS_INVALIDES", "Identifiant ou mot de passe incorrect.", Request.Path));
+        }
 
         // RG29 : un compte désactivé ne peut pas se connecter
         if (!user.EstActif)
             return StatusCode(StatusCodes.Status403Forbidden, ErreurApi.Creer(
                 "COMPTE_DESACTIVE", "Ce compte est désactivé. Contactez l'administrateur.", Request.Path));
+
+        // Connexion réussie : on remet le compteur d'échecs à zéro
+        await _userManager.ResetAccessFailedCountAsync(user);
 
         var roles = await _userManager.GetRolesAsync(user);
         var (jeton, expirationUtc) = _jwt.CreerJeton(user, roles);
@@ -49,4 +69,11 @@ public class AuthController : ControllerBase
             expirationUtc.ToLocalTime().ToString("yyyy-MM-ddTHH:mm:ss"),
             new UtilisateurDto(user.Id, user.UserName!, user.NomComplet, roles)));
     }
+
+    // Réponse 423 commune (compte bloqué)
+    private IActionResult CompteBloque() =>
+        StatusCode(StatusCodes.Status423Locked, ErreurApi.Creer(
+            "COMPTE_BLOQUE",
+            "Compte bloqué après plusieurs échecs. Réessayez dans 15 minutes ou contactez l'administrateur.",
+            Request.Path));
 }

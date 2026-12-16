@@ -25,10 +25,15 @@ builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlServer(conn
 
 // 3. Identity : utilisateurs + rôles
 builder.Services
-    .AddIdentityCore<ApplicationUser>(options =>
+        .AddIdentityCore<ApplicationUser>(options =>
     {
         options.Password.RequiredLength = 8;
         options.User.RequireUniqueEmail = true;
+
+        // US22 : 3 échecs → compte bloqué 15 minutes
+        options.Lockout.MaxFailedAccessAttempts = 3;
+        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+        options.Lockout.AllowedForNewUsers = true;
     })
     .AddRoles<IdentityRole>()
     .AddEntityFrameworkStores<AppDbContext>();
