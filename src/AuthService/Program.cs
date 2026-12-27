@@ -103,6 +103,8 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+//8 ComptMapper 
+builder.Services.AddScoped<CompteMapper>();
 
 app.UseHttpsRedirection();
 app.UseAuthentication();
