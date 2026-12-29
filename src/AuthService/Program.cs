@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text;
 using AuthService.Data;
 using AuthService.Models;
@@ -11,7 +12,7 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 
 // 1. Charger le fichier .env (secrets locaux, jamais envoyés sur GitHub)
-Env.TraversePath().Load();
+Env.NoClobber().TraversePath().Load();
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -29,6 +30,11 @@ builder.Services
     {
         options.Password.RequiredLength = 8;
         options.User.RequireUniqueEmail = true;
+
+        // US22 : 3 échecs → compte bloqué 15 minutes
+        options.Lockout.MaxFailedAccessAttempts = 3;
+        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+        options.Lockout.AllowedForNewUsers = true;
     })
     .AddRoles<IdentityRole>()
     .AddEntityFrameworkStores<AppDbContext>();
@@ -39,6 +45,36 @@ builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
+        options.Events = new JwtBearerEvents
+        {
+            // Déconnexion (cas 1.4) : un jeton dont le "stamp" ne correspond plus à la base est refusé
+            OnTokenValidated = async context =>
+            {
+                var userManager = context.HttpContext.RequestServices
+                    .GetRequiredService<UserManager<ApplicationUser>>();
+
+                var id = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier)
+                         ?? context.Principal?.FindFirstValue("sub");
+                var stamp = context.Principal?.FindFirstValue("stamp");
+
+                var user = id is null ? null : await userManager.FindByIdAsync(id);
+
+                if (user is null || !user.EstActif || stamp != user.SecurityStamp)
+                    context.Fail("Jeton révoqué ou compte inactif.");
+            },
+
+            // 401 au format unique des Conventions d'API
+            OnChallenge = async context =>
+            {
+                context.HandleResponse();
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                await context.Response.WriteAsJsonAsync(ErreurApi.Creer(
+                    "NON_AUTHENTIFIE",
+                    "Jeton absent, invalide ou expiré. Connectez-vous.",
+                    context.Request.Path));
+            }
+        };
+
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer = true,
@@ -61,7 +97,9 @@ builder.Services.AddControllers()
         {
             var details = context.ModelState
                 .Where(e => e.Value!.Errors.Count > 0)
-                .Select(e => new DetailErreur(e.Key, e.Value!.Errors[0].ErrorMessage))
+                                .Select(e => new DetailErreur(
+                    System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(e.Key),
+                    e.Value!.Errors[0].ErrorMessage))
                 .ToList();
             return new BadRequestObjectResult(ErreurApi.Creer(
                 "VALIDATION_ECHOUEE", "Les données envoyées sont invalides.",
@@ -110,3 +148,6 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+// Permet aux tests (WebApplicationFactory) de démarrer l'API
+public partial class Program { }

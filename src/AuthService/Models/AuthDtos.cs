@@ -21,3 +21,9 @@ public record ErreurApi(string Code, string Message, string Timestamp, string Pa
     public static ErreurApi Creer(string code, string message, string path, IList<DetailErreur>? details = null)
         => new(code, message, DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"), path, details ?? new List<DetailErreur>());
 }
+
+// Ce que le client envoie pour changer son mot de passe (cas 1.5)
+public record ChangePasswordRequest(
+    [Required(ErrorMessage = "L'ancien mot de passe est obligatoire.")] string AncienMotDePasse,
+    [Required(ErrorMessage = "Le nouveau mot de passe est obligatoire.")] string NouveauMotDePasse,
+    [Required(ErrorMessage = "La confirmation est obligatoire.")] string ConfirmationMotDePasse);
