@@ -41,6 +41,7 @@ builder.Services
 
 // 4. JWT : fabrication et vérification des jetons
 builder.Services.AddScoped<JwtTokenService>();
+builder.Services.AddScoped<CompteMapper>();
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -141,6 +142,7 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+
 
 app.UseHttpsRedirection();
 app.UseAuthentication();
